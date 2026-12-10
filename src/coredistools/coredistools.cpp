@@ -262,6 +262,18 @@ private:
 
   static const int X86NumPrefixes = 19;
   static const OpcodeMap X86Prefix[X86NumPrefixes];
+
+  // LLVM's Wasm disassembler only builds 256-entry tables per prefix byte, so
+  // it cannot decode prefixed sub-opcodes >= 0x100 (e.g. all relaxed-SIMD
+  // instructions, 0xFD 0x100..0x113). We decode those ourselves, mapping the
+  // sub-opcode to the LLVM opcode of the operand-less stack form by name.
+  void initWasmRelaxedSimd();
+  bool decodeWasmRelaxedSimd(BlockIterator &BIter) const;
+
+  static const uint64_t WasmRelaxedSimdFirst = 0x100;
+  static const int WasmRelaxedSimdCount = 20;
+  static const char *const WasmRelaxedSimdNames[WasmRelaxedSimdCount];
+  unsigned WasmRelaxedSimdOpcodes[WasmRelaxedSimdCount] = {};
 };
 
 struct CorAsmDiff : public CorDisasm {
@@ -511,6 +523,84 @@ bool CorDisasm::init() {
     return false;
   }
 
+  if (TheTargetArch == Target_Wasm32) {
+    initWasmRelaxedSimd();
+  }
+
+  return true;
+}
+
+// Stack-form (operand-less) LLVM instruction names for relaxed-SIMD
+// sub-opcodes 0x100..0x113, in sub-opcode order. These names come from
+// LLVM's WebAssemblyInstrSIMD.td and may need updating on LLVM bumps;
+// initWasmRelaxedSimd logs any that fail to resolve.
+const char *const CorDisasm::WasmRelaxedSimdNames[WasmRelaxedSimdCount] = {
+    "RELAXED_SWIZZLE_S",                        // 0x100 i8x16.relaxed_swizzle
+    "int_wasm_relaxed_trunc_signed_I32x4_S",    // 0x101 i32x4.relaxed_trunc_f32x4_s
+    "int_wasm_relaxed_trunc_unsigned_I32x4_S",  // 0x102 i32x4.relaxed_trunc_f32x4_u
+    "int_wasm_relaxed_trunc_signed_zero_I32x4_S",   // 0x103 i32x4.relaxed_trunc_f64x2_s_zero
+    "int_wasm_relaxed_trunc_unsigned_zero_I32x4_S", // 0x104 i32x4.relaxed_trunc_f64x2_u_zero
+    "MADD_F32x4_S",                             // 0x105 f32x4.relaxed_madd
+    "NMADD_F32x4_S",                            // 0x106 f32x4.relaxed_nmadd
+    "MADD_F64x2_S",                             // 0x107 f64x2.relaxed_madd
+    "NMADD_F64x2_S",                            // 0x108 f64x2.relaxed_nmadd
+    "LANESELECT_I8x16_S",                       // 0x109 i8x16.relaxed_laneselect
+    "LANESELECT_I16x8_S",                       // 0x10a i16x8.relaxed_laneselect
+    "LANESELECT_I32x4_S",                       // 0x10b i32x4.relaxed_laneselect
+    "LANESELECT_I64x2_S",                       // 0x10c i64x2.relaxed_laneselect
+    "SIMD_RELAXED_FMIN_F32x4_S",                // 0x10d f32x4.relaxed_min
+    "SIMD_RELAXED_FMAX_F32x4_S",                // 0x10e f32x4.relaxed_max
+    "SIMD_RELAXED_FMIN_F64x2_S",                // 0x10f f64x2.relaxed_min
+    "SIMD_RELAXED_FMAX_F64x2_S",                // 0x110 f64x2.relaxed_max
+    "RELAXED_Q15MULR_S_I16x8_S",                // 0x111 i16x8.relaxed_q15mulr_s
+    "RELAXED_DOT_S",                            // 0x112 i16x8.relaxed_dot_i8x16_i7x16_s
+    "RELAXED_DOT_ADD_S",                        // 0x113 i32x4.relaxed_dot_i8x16_i7x16_add_s
+};
+
+void CorDisasm::initWasmRelaxedSimd() {
+  int Remaining = WasmRelaxedSimdCount;
+  for (unsigned Opc = 0, E = MII->getNumOpcodes(); Opc < E && Remaining; ++Opc) {
+    StringRef Name = MII->getName(Opc);
+    for (int I = 0; I < WasmRelaxedSimdCount; ++I) {
+      if (WasmRelaxedSimdOpcodes[I] == 0 && Name == WasmRelaxedSimdNames[I]) {
+        WasmRelaxedSimdOpcodes[I] = Opc;
+        --Remaining;
+        break;
+      }
+    }
+  }
+
+  for (int I = 0; I < WasmRelaxedSimdCount; ++I) {
+    if (WasmRelaxedSimdOpcodes[I] == 0) {
+      Print->Log("Wasm: relaxed-SIMD opcode 0x%" PRIx64
+                 " not found in LLVM (%s); it will not be decoded",
+                 WasmRelaxedSimdFirst + I, WasmRelaxedSimdNames[I]);
+    }
+  }
+}
+
+bool CorDisasm::decodeWasmRelaxedSimd(BlockIterator &BIter) const {
+  if (BIter.BlockSize < 2 || BIter.Ptr[0] != 0xFD) {
+    return false;
+  }
+
+  const uint8_t *Cursor = BIter.Ptr + 1;
+  uint64_t SubOpcode;
+  unsigned LEBSize =
+      readULEB128(&Cursor, BIter.Ptr + BIter.BlockSize, &SubOpcode);
+  if (LEBSize == 0 || SubOpcode < WasmRelaxedSimdFirst ||
+      SubOpcode >= WasmRelaxedSimdFirst + WasmRelaxedSimdCount) {
+    return false;
+  }
+
+  unsigned Opc = WasmRelaxedSimdOpcodes[SubOpcode - WasmRelaxedSimdFirst];
+  if (Opc == 0) {
+    return false;
+  }
+
+  BIter.Inst.clear();
+  BIter.Inst.setOpcode(Opc);
+  BIter.InstrSize = 1 + LEBSize;
   return true;
 }
 
@@ -520,6 +610,10 @@ bool CorDisasm::decodeInstruction(BlockIterator &BIter, bool MayFail) const {
   bool IsDecoded =
       Disassembler->getInstruction(BIter.Inst, BIter.InstrSize, ByteArray,
                                    BIter.Addr, CommentStream);
+
+  if (!IsDecoded && (TheTargetArch == Target_Wasm32)) {
+    IsDecoded = decodeWasmRelaxedSimd(BIter);
+  }
 
   if (!IsDecoded) {
     if (!MayFail) {
