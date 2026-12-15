@@ -243,7 +243,7 @@ jobs:
   displayName: Build llvm-tblgen Windows
 
   pool:
-    vmImage: windows-latest
+    vmImage: windows-2022 # build-*.cmd use the "Visual Studio 17 2022" generator
 
   workspace:
     clean: all
@@ -268,7 +268,7 @@ jobs:
   displayName: Build coredistools Windows
 
   pool:
-    vmImage: windows-latest
+    vmImage: windows-2022 # build-*.cmd use the "Visual Studio 17 2022" generator
 
   strategy:
     matrix:
