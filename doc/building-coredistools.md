@@ -8,9 +8,14 @@ git clone https://github.com/dotnet/jitutils.git
 cd jitutils
 ```
 
-2. Checkout the LLVM project repository into a subdirectory named src/llvm-project:
+2. Checkout the [dotnet/llvm-project](https://github.com/dotnet/llvm-project) repository into a subdirectory named src/llvm-project,
+at the commit pinned by `LLVMSourceCommit` in [coredistools.yml](../coredistools.yml):
 ```
-git clone --depth 1 --branch llvmorg-20.1.0 https://github.com/llvm/llvm-project.git src\llvm-project
+git init src\llvm-project
+cd src\llvm-project
+git fetch --depth 1 https://github.com/dotnet/llvm-project.git 7903c9c9f527cda05a382e62c4f3869aaac1dff5
+git checkout --detach FETCH_HEAD
+cd ..\..
 ```
 
 3. Build `llvm-tblgen.exe`:
@@ -55,9 +60,12 @@ git clone https://github.com/dotnet/jitutils.git
 cd jitutils
 ```
 
-2. Checkout the LLVM project repository:
+2. Checkout the [dotnet/llvm-project](https://github.com/dotnet/llvm-project) repository at the commit pinned by
+`LLVMSourceCommit` in [coredistools.yml](../coredistools.yml):
 ```
-git clone --depth 1 --branch llvmorg-20.1.0 https://github.com/llvm/llvm-project.git src/llvm-project
+git init src/llvm-project
+git -C src/llvm-project fetch --depth 1 https://github.com/dotnet/llvm-project.git 7903c9c9f527cda05a382e62c4f3869aaac1dff5
+git -C src/llvm-project checkout --detach FETCH_HEAD
 ```
 
 3. Start the Docker container in which the build will be run:

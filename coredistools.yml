@@ -46,9 +46,12 @@ resources:
     image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-cross-arm64
 
 variables:
-  LLVMRepositoryUri: https://github.com/llvm/llvm-project.git
+  # Build against dotnet/llvm-project so that coredistools uses the same LLVM as the rest of
+  # the .NET toolchain. LLVMSourceCommit pins an exact commit on LLVMSourceBranch (LLVM 23.1.0).
+  LLVMRepositoryUri: https://github.com/dotnet/llvm-project.git
+  LLVMSourceBranch: dotnet/main
   LLVMSourceBundle: llvm-project.bundle
-  LLVMSourceVersion: llvmorg-20.1.0
+  LLVMSourceCommit: 7903c9c9f527cda05a382e62c4f3869aaac1dff5
 
 jobs:
 
@@ -66,8 +69,13 @@ jobs:
   steps:
   - checkout: none
 
-  - script: git clone --depth 1 --branch $(LLVMSourceVersion) $(LLVMRepositoryUri) $(Build.SourcesDirectory)
-    displayName: Checkout LLVM from Git
+  - script: |
+      set -e
+      git init $(Build.SourcesDirectory)
+      cd $(Build.SourcesDirectory)
+      git fetch --depth 1 $(LLVMRepositoryUri) $(LLVMSourceCommit)
+      git checkout --detach FETCH_HEAD
+    displayName: Checkout LLVM from Git ($(LLVMSourceBranch) @ $(LLVMSourceCommit))
 
   - script: git bundle create $(Build.StagingDirectory)/$(LLVMSourceBundle) HEAD
     displayName: Create bundle
