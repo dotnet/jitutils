@@ -51,7 +51,7 @@ variables:
   LLVMRepositoryUri: https://github.com/dotnet/llvm-project.git
   LLVMSourceBranch: dotnet/main
   LLVMSourceBundle: llvm-project.bundle
-  LLVMSourceCommit: 7903c9c9f527cda05a382e62c4f3869aaac1dff5
+  LLVMSourceCommit: 5220a78ab120398609b5849beb16658514f827c2
 
 jobs:
 

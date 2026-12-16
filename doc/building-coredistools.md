@@ -13,7 +13,7 @@ at the commit pinned by `LLVMSourceCommit` in [coredistools.yml](../coredistools
 ```
 git init src\llvm-project
 cd src\llvm-project
-git fetch --depth 1 https://github.com/dotnet/llvm-project.git 7903c9c9f527cda05a382e62c4f3869aaac1dff5
+git fetch --depth 1 https://github.com/dotnet/llvm-project.git 5220a78ab120398609b5849beb16658514f827c2
 git checkout --detach FETCH_HEAD
 cd ..\..
 ```
@@ -64,7 +64,7 @@ cd jitutils
 `LLVMSourceCommit` in [coredistools.yml](../coredistools.yml):
 ```
 git init src/llvm-project
-git -C src/llvm-project fetch --depth 1 https://github.com/dotnet/llvm-project.git 7903c9c9f527cda05a382e62c4f3869aaac1dff5
+git -C src/llvm-project fetch --depth 1 https://github.com/dotnet/llvm-project.git 5220a78ab120398609b5849beb16658514f827c2
 git -C src/llvm-project checkout --detach FETCH_HEAD
 ```
 
