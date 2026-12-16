@@ -92,6 +92,7 @@ cmake.exe ^
     -DLLVM_EXTERNAL_PROJECTS=coredistools ^
     -DLLVM_EXTERNAL_COREDISTOOLS_SOURCE_DIR="%SourcesDirectory%\coredistools" ^
     -DLLVM_HOST_TRIPLE=%LLVMHostTriple% ^
+    -DLLVM_INCLUDE_BENCHMARKS=OFF ^
     -DLLVM_INCLUDE_TESTS=OFF ^
     -DLLVM_TABLEGEN="%LLVMTableGen%" ^
     -DLLVM_TARGETS_TO_BUILD=%LLVMTargetsToBuild% ^

@@ -431,7 +431,7 @@ bool CorDisasm::init() {
     return false;
   }
 
-  MRI.reset(TheTarget->createMCRegInfo(TargetTriple));
+  MRI.reset(TheTarget->createMCRegInfo(*TheTriple));
   if (!MRI) {
     Print->Error("Error: no register info for target %s\n",
                  TargetTriple.c_str());
@@ -440,9 +440,11 @@ bool CorDisasm::init() {
 
   // Set up disassembler.
   MCTargetOptions TargetOpts;
-  AsmInfo.reset(TheTarget->createMCAsmInfo(*MRI, TargetTriple.c_str(), TargetOpts));
+  AsmInfo.reset(TheTarget->createMCAsmInfo(*MRI, *TheTriple, TargetOpts));
   if (!AsmInfo) {
-    Print->Error("error: no assembly info for target %s\n");
+    Print->Error("error: no assembly info for target %s\n",
+                 TargetTriple.c_str());
+    return false;
     return false;
   }
 
@@ -468,7 +470,7 @@ bool CorDisasm::init() {
                   "+exception-handling,+multivalue";
   }
 
-  STI.reset(TheTarget->createMCSubtargetInfo(TargetTriple, Mcpu, FeaturesStr));
+  STI.reset(TheTarget->createMCSubtargetInfo(*TheTriple, Mcpu, FeaturesStr));
   if (!STI) {
     Print->Error("error: no subtarget info for target %s\n",
                  TargetTriple.c_str());
@@ -482,7 +484,7 @@ bool CorDisasm::init() {
     return false;
   }
 
-  Ctx.reset(new MCContext(*TheTriple, AsmInfo.get(), MRI.get(), STI.get()));
+  Ctx.reset(new MCContext(*TheTriple, *AsmInfo, *MRI, *STI));
 
   Disassembler.reset(TheTarget->createMCDisassembler(*STI, *Ctx));
 

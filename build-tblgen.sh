@@ -85,6 +85,8 @@ if [ $BuildUsingAzureLinux -eq 1 ]; then
         -DLIBCXX_ENABLE_SHARED=OFF \
         -DLIBCXX_CXX_ABI=libstdc++ \
         -DLIBCXX_CXX_ABI_INCLUDE_PATHS="$CPP_INCLUDES;$TRIPLET_INCLUDES" \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_INCLUDE_TESTS=OFF \
         -DLLVM_TARGETS_TO_BUILD=$LLVMTargetsToBuild \
         $SourcesDirectory/llvm-project/llvm
 elif [ -z "$CrossRootfsDirectory" ]; then
@@ -99,6 +101,8 @@ elif [ -z "$CrossRootfsDirectory" ]; then
         -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
         -DCMAKE_INSTALL_PREFIX=$RootDirectory \
         -DCMAKE_OSX_ARCHITECTURES=$CMakeOSXArchitectures \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_INCLUDE_TESTS=OFF \
         -DLLVM_TARGETS_TO_BUILD=$LLVMTargetsToBuild \
         $SourcesDirectory/llvm-project/llvm
 else
@@ -114,6 +118,8 @@ else
         -DCMAKE_CXX_FLAGS="${BUILD_FLAGS}" \
         -DCMAKE_INCLUDE_PATH=$CrossRootfsDirectory/usr/include \
         -DCMAKE_LIBRARY_PATH=$CrossRootfsDirectory/usr/lib/$LLVMHostTriple \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_INCLUDE_TESTS=OFF \
         -DLLVM_TARGETS_TO_BUILD=$LLVMTargetsToBuild \
         $SourcesDirectory/llvm-project/llvm
 fi
