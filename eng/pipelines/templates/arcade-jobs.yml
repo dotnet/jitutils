@@ -1,0 +1,16 @@
+# Dispatches to the public or 1ES-managed Arcade jobs template so that shared job definitions can be
+# written once. Repository YAML must not reference eng/common/core-templates directly.
+parameters:
+- name: is1ESPipeline
+  type: boolean
+- name: arcadeParameters
+  type: object
+  default: {}
+
+jobs:
+- ${{ if eq(parameters.is1ESPipeline, true) }}:
+  - template: /eng/common/templates-official/jobs/jobs.yml
+    parameters: ${{ parameters.arcadeParameters }}
+- ${{ else }}:
+  - template: /eng/common/templates/jobs/jobs.yml
+    parameters: ${{ parameters.arcadeParameters }}

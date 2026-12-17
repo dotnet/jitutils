@@ -9,7 +9,7 @@ cd jitutils
 ```
 
 2. Checkout the [dotnet/llvm-project](https://github.com/dotnet/llvm-project) repository into a subdirectory named src/llvm-project,
-at the commit pinned by `LLVMSourceCommit` in [coredistools.yml](../coredistools.yml):
+at the commit pinned by `LLVMSourceCommit` in [coredistools-variables.yml](../eng/pipelines/coredistools-variables.yml):
 ```
 git init src\llvm-project
 cd src\llvm-project
@@ -61,7 +61,7 @@ cd jitutils
 ```
 
 2. Checkout the [dotnet/llvm-project](https://github.com/dotnet/llvm-project) repository at the commit pinned by
-`LLVMSourceCommit` in [coredistools.yml](../coredistools.yml):
+`LLVMSourceCommit` in [coredistools-variables.yml](../eng/pipelines/coredistools-variables.yml):
 ```
 git init src/llvm-project
 git -C src/llvm-project fetch --depth 1 https://github.com/dotnet/llvm-project.git 5220a78ab120398609b5849beb16658514f827c2
@@ -134,3 +134,28 @@ apt install libtinfo5
 export PATH=$(pwd)/bin:$PATH
 ./build-coredistools.sh linux-riscv64 /crossrootfs/riscv64
 ```
+
+## Packaging
+
+The `Microsoft.NETCore.CoreDisTools` package is built with [Arcade](https://github.com/dotnet/arcade) from
+[src/coredistools/pkg/Microsoft.NETCore.CoreDisTools.proj](../src/coredistools/pkg/Microsoft.NETCore.CoreDisTools.proj).
+It packs the binaries from `artifacts/<rid>/bin`, which is where the build scripts above put them. The package version
+comes from `VersionPrefix` and `PreReleaseVersionLabel` in [eng/Versions.props](../eng/Versions.props).
+
+To pack locally once the binaries for all RIDs are in `artifacts/<rid>/bin`:
+```
+./eng/common/build.sh --restore --build --pack --configuration Release
+```
+(`eng\common\build.cmd -restore -build -pack -configuration Release` on Windows.) The package is written to `artifacts/packages/Release/Shipping`.
+To pack only the RIDs you have built, for testing, add e.g. `/p:CoreDisToolsPackRids=osx-arm64`.
+
+## CI and official builds
+
+- [coredistools.yml](../coredistools.yml) is the public pipeline that validates PRs and commits to `main`. It builds all
+  RIDs and packs the package; signing is a dry run.
+- [eng/pipelines/coredistools-official.yml](../eng/pipelines/coredistools-official.yml) is the official pipeline in
+  dnceng/internal. It uses the 1ES pipeline templates, fetches LLVM from the internal `dotnet-llvm-project` mirror,
+  signs the binaries and the package, and publishes the build to Maestro. Packages flow to the feeds of the Maestro
+  channels the repository is assigned to (`.NET Core Tooling Dev`, i.e. the `dotnet-tools` feed).
+
+Both pipelines share the jobs in [eng/pipelines/templates/coredistools-jobs.yml](../eng/pipelines/templates/coredistools-jobs.yml).

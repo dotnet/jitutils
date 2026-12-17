@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.Build.NoTargets">
+
+  <!--
+    Packs the native coredistools binaries produced by build-coredistools.{cmd,sh} into a single
+    multi-RID package. Binaries are read from $(CoreDisToolsBinariesDir)<rid>/bin/, which matches the
+    local output layout of the build scripts (artifacts/<rid>/bin/). CI downloads the per-RID build
+    outputs into the same layout before running the Arcade build.
+
+    By default all supported RIDs are required. For local testing a subset can be packed with
+    /p:CoreDisToolsPackRids="osx-arm64" (never do this for an official build).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>$(NetCurrent)</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <IsShipping>true</IsShipping>
+    <PackageId>Microsoft.NETCore.CoreDisTools</PackageId>
+    <Title>Microsoft.NETCore Instruction-wise Disassembler</Title>
+    <PackageDescription>Disassembly Tools for dotnet/runtime</PackageDescription>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <!-- The package only contains native assets, so it intentionally has no lib/ref folder. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <BeforePack>$(BeforePack);AddCoreDisToolsPackageContent</BeforePack>
+    <CoreDisToolsBinariesDir Condition="'$(CoreDisToolsBinariesDir)' == ''">$(ArtifactsDir)</CoreDisToolsBinariesDir>
+    <CoreDisToolsBinariesDir>$([MSBuild]::EnsureTrailingSlash('$(CoreDisToolsBinariesDir)'))</CoreDisToolsBinariesDir>
+    <CoreDisToolsPackRids Condition="'$(CoreDisToolsPackRids)' == ''">linux-arm;linux-arm64;linux-x64;osx-arm64;osx-x64;win-arm64;win-x64;win-x86</CoreDisToolsPackRids>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_CoreDisToolsSupportedRid Include="linux-arm;linux-arm64;linux-x64" BinaryName="libcoredistools.so" />
+    <_CoreDisToolsSupportedRid Include="osx-arm64;osx-x64" BinaryName="libcoredistools.dylib" />
+    <_CoreDisToolsSupportedRid Include="win-arm64;win-x64;win-x86" BinaryName="coredistools.dll" />
+  </ItemGroup>
+
+  <Target Name="AddCoreDisToolsPackageContent">
+    <ItemGroup>
+      <_CoreDisToolsRequestedRid Include="$(CoreDisToolsPackRids)" />
+      <_CoreDisToolsUnknownRid Include="@(_CoreDisToolsRequestedRid)" Exclude="@(_CoreDisToolsSupportedRid)" />
+      <_CoreDisToolsRid Include="@(_CoreDisToolsSupportedRid)"
+                        Condition="$([System.String]::Copy(';$(CoreDisToolsPackRids);').Contains(';%(Identity);'))" />
+      <_CoreDisToolsBinary Include="@(_CoreDisToolsRid->'$(CoreDisToolsBinariesDir)%(Identity)/bin/%(BinaryName)')"
+                           PackagePath="runtimes/%(Identity)/native/" />
+    </ItemGroup>
+
+    <Error Condition="'@(_CoreDisToolsUnknownRid)' != ''"
+           Text="Unsupported CoreDisTools RID(s): @(_CoreDisToolsUnknownRid)" />
+    <Error Condition="!Exists('%(_CoreDisToolsBinary.Identity)')"
+           Text="CoreDisTools binary not found: %(_CoreDisToolsBinary.Identity)" />
+
+    <ItemGroup>
+      <None Include="@(_CoreDisToolsBinary)" Pack="true" />
+    </ItemGroup>
+  </Target>
+
+</Project>

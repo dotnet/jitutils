@@ -1,7 +1,11 @@
+# Restores the LLVM source tree published by the checkout_llvm job into src/llvm-project.
 steps:
-- download: current
-  artifact: $(LLVMSourceBundle)
+- task: DownloadPipelineArtifact@2
   displayName: Download LLVM bundle
+  inputs:
+    buildType: current
+    artifactName: $(LLVMSourceBundle)
+    targetPath: $(Pipeline.Workspace)/$(LLVMSourceBundle)
 
 - script: git clone $(Pipeline.Workspace)\$(LLVMSourceBundle)\$(LLVMSourceBundle) $(Build.SourcesDirectory)\src\llvm-project
   displayName: Checkout LLVM from bundle (Windows)

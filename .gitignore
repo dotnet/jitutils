@@ -16,3 +16,9 @@ browse.VC.db
 # vi
 
 *~
+
+# Arcade / coredistools build outputs
+/.dotnet/
+/.packages/
+/.tools/
+/artifacts/

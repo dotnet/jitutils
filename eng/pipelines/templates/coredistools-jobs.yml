@@ -1,0 +1,346 @@
+# Jobs that build coredistools for every supported RID and pack, sign and publish
+# Microsoft.NETCore.CoreDisTools. Shared by the public PR/CI pipeline (/coredistools.yml) and the
+# internal official pipeline (/eng/pipelines/coredistools-official.yml).
+#
+# The root pipeline must:
+# - include /eng/common-variables.yml and /eng/pipelines/coredistools-variables.yml
+# - declare the linux_x64, linux_arm and linux_arm64 containers
+parameters:
+- name: is1ESPipeline
+  type: boolean
+  default: false
+
+# Alias of a repository resource for the internal LLVM mirror. When empty, LLVM is fetched from
+# $(LLVMRepositoryUri) (GitHub).
+- name: llvmRepositoryAlias
+  type: string
+  default: ''
+
+- name: linuxPool
+  type: object
+- name: macPool
+  type: object
+- name: windowsPool
+  type: object
+
+- name: linuxBuilds
+  type: object
+  default:
+  - rid: linux-x64
+    container: linux_x64
+    rootfs: /crossrootfs/x64
+  - rid: linux-arm
+    container: linux_arm
+    rootfs: /crossrootfs/arm
+  - rid: linux-arm64
+    container: linux_arm64
+    rootfs: /crossrootfs/arm64
+
+- name: macBuilds
+  type: object
+  default:
+  - rid: osx-x64
+  - rid: osx-arm64
+
+- name: windowsBuilds
+  type: object
+  default:
+  - rid: win-x64
+  - rid: win-x86
+  - rid: win-arm64
+
+jobs:
+
+################################ Check out LLVM source tree; publish to artifacts for future jobs
+
+- job: checkout_llvm
+  displayName: Checkout LLVM
+  pool: ${{ parameters.linuxPool }}
+  workspace:
+    clean: all
+  ${{ if eq(parameters.is1ESPipeline, true) }}:
+    templateContext:
+      sdl:
+        codeql:
+          compiled:
+            enabled: false
+            justificationForDisabling: This job only fetches LLVM sources; nothing is compiled.
+  steps:
+  - ${{ if ne(parameters.llvmRepositoryAlias, '') }}:
+    - checkout: ${{ parameters.llvmRepositoryAlias }}
+      path: llvm-project
+      fetchDepth: 1
+      persistCredentials: true
+
+    - script: |
+        set -e
+        cd $(Pipeline.Workspace)/llvm-project
+        git fetch --depth 1 origin $(LLVMSourceCommit)
+        git checkout --detach FETCH_HEAD
+        git bundle create $(Build.StagingDirectory)/$(LLVMSourceBundle) HEAD
+      displayName: Checkout LLVM from internal mirror ($(LLVMSourceBranch) @ $(LLVMSourceCommit)) and create bundle
+
+  - ${{ else }}:
+    - checkout: none
+
+    - script: |
+        set -e
+        git init $(Build.SourcesDirectory)
+        cd $(Build.SourcesDirectory)
+        git fetch --depth 1 $(LLVMRepositoryUri) $(LLVMSourceCommit)
+        git checkout --detach FETCH_HEAD
+        git bundle create $(Build.StagingDirectory)/$(LLVMSourceBundle) HEAD
+      displayName: Checkout LLVM from Git ($(LLVMSourceBranch) @ $(LLVMSourceCommit)) and create bundle
+
+  - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+      args:
+        displayName: Publish LLVM bundle
+        targetPath: $(Build.StagingDirectory)/$(LLVMSourceBundle)
+        artifactName: $(LLVMSourceBundle)
+        sbomEnabled: false
+        isProduction: false
+
+################################ Build llvm-tblgen for each host OS
+
+- job: build_tblgen_linux
+  dependsOn: checkout_llvm
+  displayName: Build llvm-tblgen linux
+  container: linux_x64
+  pool: ${{ parameters.linuxPool }}
+  workspace:
+    clean: all
+  steps:
+  - template: /eng/pipelines/templates/download-checkout-llvm.yml
+
+  - script: ./build-tblgen.sh linux-x64 /crossrootfs/x64
+    displayName: Build llvm-tblgen
+
+  - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+      args:
+        displayName: Publish llvm-tblgen
+        targetPath: $(Build.SourcesDirectory)/bin/llvm-tblgen
+        artifactName: tblgen-linux
+        sbomEnabled: false
+        isProduction: false
+
+- job: build_tblgen_macos
+  dependsOn: checkout_llvm
+  displayName: Build llvm-tblgen macOS
+  pool: ${{ parameters.macPool }}
+  workspace:
+    clean: all
+  steps:
+  - template: /eng/pipelines/templates/download-checkout-llvm.yml
+
+  - script: ./build-tblgen.sh osx-x64
+    displayName: Build llvm-tblgen
+
+  - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+      args:
+        displayName: Publish llvm-tblgen
+        targetPath: $(Build.SourcesDirectory)/bin/llvm-tblgen
+        artifactName: tblgen-macos
+        sbomEnabled: false
+        isProduction: false
+
+- job: build_tblgen_windows
+  dependsOn: checkout_llvm
+  displayName: Build llvm-tblgen Windows
+  pool: ${{ parameters.windowsPool }}
+  workspace:
+    clean: all
+  steps:
+  - template: /eng/pipelines/templates/download-checkout-llvm.yml
+  - template: /eng/pipelines/templates/ensure-cmake-windows.yml
+
+  - script: build-tblgen.cmd
+    displayName: Build llvm-tblgen
+
+  - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+      args:
+        displayName: Publish llvm-tblgen
+        targetPath: $(Build.SourcesDirectory)\bin\llvm-tblgen.exe
+        artifactName: tblgen-windows
+        sbomEnabled: false
+        isProduction: false
+
+################################ Build coredistools for each RID
+
+- ${{ each build in parameters.linuxBuilds }}:
+  - job: build_coredistools_${{ replace(build.rid, '-', '_') }}
+    timeoutInMinutes: 60
+    dependsOn:
+    - checkout_llvm
+    - build_tblgen_linux
+    displayName: Build coredistools ${{ build.rid }}
+    container: ${{ build.container }}
+    pool: ${{ parameters.linuxPool }}
+    workspace:
+      clean: all
+    steps:
+    - template: /eng/pipelines/templates/download-checkout-llvm.yml
+
+    - task: DownloadPipelineArtifact@2
+      displayName: Download llvm-tblgen
+      inputs:
+        buildType: current
+        artifactName: tblgen-linux
+        targetPath: $(Pipeline.Workspace)/tblgen-linux
+
+    - script: |
+        chmod +x $(Pipeline.Workspace)/tblgen-linux/llvm-tblgen
+        echo "##vso[task.prependpath]$(Pipeline.Workspace)/tblgen-linux"
+      displayName: Add llvm-tblgen to the PATH
+
+    - script: ./build-coredistools.sh ${{ build.rid }} ${{ build.rootfs }}
+      displayName: Build coredistools
+
+    - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+      parameters:
+        is1ESPipeline: ${{ parameters.is1ESPipeline }}
+        args:
+          displayName: Publish coredistools
+          targetPath: $(Build.SourcesDirectory)/artifacts/${{ build.rid }}/bin/libcoredistools.so
+          artifactName: coredistools-${{ build.rid }}
+
+- ${{ each build in parameters.macBuilds }}:
+  - job: build_coredistools_${{ replace(build.rid, '-', '_') }}
+    timeoutInMinutes: 60
+    dependsOn:
+    - checkout_llvm
+    - build_tblgen_macos
+    displayName: Build coredistools ${{ build.rid }}
+    pool: ${{ parameters.macPool }}
+    workspace:
+      clean: all
+    steps:
+    - template: /eng/pipelines/templates/download-checkout-llvm.yml
+
+    - task: DownloadPipelineArtifact@2
+      displayName: Download llvm-tblgen
+      inputs:
+        buildType: current
+        artifactName: tblgen-macos
+        targetPath: $(Pipeline.Workspace)/tblgen-macos
+
+    - script: |
+        chmod +x $(Pipeline.Workspace)/tblgen-macos/llvm-tblgen
+        echo "##vso[task.prependpath]$(Pipeline.Workspace)/tblgen-macos"
+      displayName: Add llvm-tblgen to the PATH
+
+    - script: ./build-coredistools.sh ${{ build.rid }}
+      displayName: Build coredistools
+
+    - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+      parameters:
+        is1ESPipeline: ${{ parameters.is1ESPipeline }}
+        args:
+          displayName: Publish coredistools
+          targetPath: $(Build.SourcesDirectory)/artifacts/${{ build.rid }}/bin/libcoredistools.dylib
+          artifactName: coredistools-${{ build.rid }}
+
+- ${{ each build in parameters.windowsBuilds }}:
+  - job: build_coredistools_${{ replace(build.rid, '-', '_') }}
+    timeoutInMinutes: 60
+    dependsOn:
+    - checkout_llvm
+    - build_tblgen_windows
+    displayName: Build coredistools ${{ build.rid }}
+    pool: ${{ parameters.windowsPool }}
+    workspace:
+      clean: all
+    steps:
+    - template: /eng/pipelines/templates/download-checkout-llvm.yml
+    - template: /eng/pipelines/templates/ensure-cmake-windows.yml
+
+    - task: DownloadPipelineArtifact@2
+      displayName: Download llvm-tblgen
+      inputs:
+        buildType: current
+        artifactName: tblgen-windows
+        targetPath: $(Pipeline.Workspace)\tblgen-windows
+
+    - script: 'echo ##vso[task.prependpath]$(Pipeline.Workspace)\tblgen-windows'
+      displayName: Add llvm-tblgen to the PATH
+
+    - script: build-coredistools.cmd ${{ build.rid }}
+      displayName: Build coredistools
+
+    - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+      parameters:
+        is1ESPipeline: ${{ parameters.is1ESPipeline }}
+        args:
+          displayName: Publish coredistools
+          targetPath: $(Build.SourcesDirectory)\artifacts\${{ build.rid }}\bin\coredistools.dll
+          artifactName: coredistools-${{ build.rid }}
+
+################################ Pack, sign and publish the coredistools NuGet package
+
+- template: /eng/pipelines/templates/arcade-jobs.yml
+  parameters:
+    is1ESPipeline: ${{ parameters.is1ESPipeline }}
+    arcadeParameters:
+      enablePublishBuildArtifacts: true
+      # Only takes effect for internal, non-PR builds: registers the build and its assets with Maestro (BAR).
+      enablePublishBuildAssets: true
+      jobs:
+      - job: build_coredistools_nuget_packages
+        displayName: Pack coredistools NuGet package
+        dependsOn:
+        - ${{ each build in parameters.linuxBuilds }}:
+          - build_coredistools_${{ replace(build.rid, '-', '_') }}
+        - ${{ each build in parameters.macBuilds }}:
+          - build_coredistools_${{ replace(build.rid, '-', '_') }}
+        - ${{ each build in parameters.windowsBuilds }}:
+          - build_coredistools_${{ replace(build.rid, '-', '_') }}
+        pool: ${{ parameters.windowsPool }}
+        # Installs the MicroBuild signing plugin; only takes effect for internal, non-PR builds.
+        enableMicrobuild: true
+        artifacts:
+          publish:
+            artifacts:
+              name: coredistools-nuget-packages
+        workspace:
+          clean: all
+        steps:
+        # Stage the binaries in the same layout the build scripts produce locally (artifacts/<rid>/bin),
+        # which is where src/coredistools/pkg/Microsoft.NETCore.CoreDisTools.proj picks them up.
+        - ${{ each build in parameters.linuxBuilds }}:
+          - task: DownloadPipelineArtifact@2
+            displayName: Download coredistools ${{ build.rid }}
+            inputs:
+              buildType: current
+              artifactName: coredistools-${{ build.rid }}
+              targetPath: $(Build.SourcesDirectory)/artifacts/${{ build.rid }}/bin
+        - ${{ each build in parameters.macBuilds }}:
+          - task: DownloadPipelineArtifact@2
+            displayName: Download coredistools ${{ build.rid }}
+            inputs:
+              buildType: current
+              artifactName: coredistools-${{ build.rid }}
+              targetPath: $(Build.SourcesDirectory)/artifacts/${{ build.rid }}/bin
+        - ${{ each build in parameters.windowsBuilds }}:
+          - task: DownloadPipelineArtifact@2
+            displayName: Download coredistools ${{ build.rid }}
+            inputs:
+              buildType: current
+              artifactName: coredistools-${{ build.rid }}
+              targetPath: $(Build.SourcesDirectory)/artifacts/${{ build.rid }}/bin
+
+        # Signing is a dry run in public/PR builds and real (MicroBuild/ESRP) in official builds.
+        # Arcade signs the native binaries inside the package (.dll: Microsoft400, .dylib: MacDeveloperHarden)
+        # and then the package itself (NuGet).
+        - ${{ if eq(parameters.is1ESPipeline, true) }}:
+          - script: eng\common\build.cmd -ci -restore -build -pack -sign -publish -configuration $(_BuildConfig) $(_InternalBuildArgs)
+            displayName: Pack, sign and publish coredistools NuGet package
+        - ${{ else }}:
+          - script: eng\common\build.cmd -ci -restore -build -pack -sign -configuration $(_BuildConfig) $(_InternalBuildArgs)
+            displayName: Pack and sign (dry run) coredistools NuGet package
