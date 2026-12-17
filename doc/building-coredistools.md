@@ -156,6 +156,6 @@ To pack only the RIDs you have built, for testing, add e.g. `/p:CoreDisToolsPack
 - [eng/pipelines/coredistools-official.yml](../eng/pipelines/coredistools-official.yml) is the official pipeline in
   dnceng/internal. It uses the 1ES pipeline templates, fetches LLVM from the internal `dotnet-llvm-project` mirror,
   signs the binaries and the package, and publishes the build to Maestro. Packages flow to the feeds of the Maestro
-  channels the repository is assigned to (`.NET Eng - Latest`, i.e. the `dotnet-eng` feed).
+  channels the repository is assigned to (`.NET Core Tooling Dev`, i.e. the `dotnet-tools` feed).
 
 Both pipelines share the jobs in [eng/pipelines/templates/coredistools-jobs.yml](../eng/pipelines/templates/coredistools-jobs.yml).

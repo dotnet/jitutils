@@ -1,8 +1,8 @@
 # Official build of Microsoft.NETCore.CoreDisTools. Runs in dnceng/internal (dotnet-jitutils mirror)
 # using the 1ES pipeline templates. Builds coredistools for every RID, packs the multi-RID package
 # with Arcade, signs the native binaries and the package, and publishes the build to Maestro (BAR).
-# Assets flow to the feeds of the channels the repository is assigned to (e.g. ".NET Eng - Latest",
-# which publishes to the dotnet-eng feed).
+# Assets flow to the feeds of the channels the repository is assigned to (".NET Core Tooling Dev",
+# which publishes to the dotnet-tools feed, where CoreDisTools has always been published).
 #
 # Public PR/CI validation runs from /coredistools.yml; both share
 # /eng/pipelines/templates/coredistools-jobs.yml.
