@@ -1,0 +1,7 @@
+<Project>
+  <!-- The Arcade build (eng/common/build.*) only packs, signs and publishes CoreDisTools.
+       The managed tools in jitutils.sln are built with build.{cmd,sh} / bootstrap.{cmd,sh}. -->
+  <ItemGroup>
+    <ProjectToBuild Include="$(RepoRoot)src/coredistools/pkg/Microsoft.NETCore.CoreDisTools.proj" />
+  </ItemGroup>
+</Project>

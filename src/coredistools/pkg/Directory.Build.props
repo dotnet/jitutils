@@ -1,0 +1,10 @@
+<Project>
+  <!-- Deliberately not importing src/Directory.Build.props: that file configures the managed tools.
+       Arcade is scoped to this directory so it does not affect the managed tools build. -->
+  <Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" />
+
+  <PropertyGroup>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/dotnet/jitutils</PackageProjectUrl>
+  </PropertyGroup>
+</Project>

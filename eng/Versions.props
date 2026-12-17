@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <!-- Version of the Microsoft.NETCore.CoreDisTools package. Official builds produce
+         $(VersionPrefix)-$(PreReleaseVersionLabel).<build id>, which flows to consumers through Maestro. -->
+    <VersionPrefix>1.8.0</VersionPrefix>
+    <PreReleaseVersionLabel>preview</PreReleaseVersionLabel>
+  </PropertyGroup>
+</Project>

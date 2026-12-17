@@ -1,0 +1,15 @@
+# build-tblgen.cmd and build-coredistools.cmd expect cmake.exe on the PATH. Hosted images provide it,
+# but on images where it is only installed as part of Visual Studio, add VS's bundled CMake to the PATH.
+steps:
+- script: |
+    where /q cmake.exe && exit /b 0
+    for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath`) do (
+      if exist "%%i\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" (
+        echo Using CMake from %%i
+        echo ##vso[task.prependpath]%%i\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin
+        exit /b 0
+      )
+    )
+    echo ##vso[task.logissue type=error]cmake.exe was not found on the PATH or in a Visual Studio installation.
+    exit /b 1
+  displayName: Ensure CMake is on the PATH

@@ -1,0 +1,96 @@
+# Official build of Microsoft.NETCore.CoreDisTools. Runs in dnceng/internal (dotnet-jitutils mirror)
+# using the 1ES pipeline templates. Builds coredistools for every RID, packs the multi-RID package
+# with Arcade, signs the native binaries and the package, and publishes the build to Maestro (BAR).
+# Assets flow to the feeds of the channels the repository is assigned to (e.g. ".NET Eng - Latest",
+# which publishes to the dotnet-eng feed).
+#
+# Public PR/CI validation runs from /coredistools.yml; both share
+# /eng/pipelines/templates/coredistools-jobs.yml.
+
+trigger:
+  batch: true
+  branches:
+    include:
+    - main
+  paths:
+    include:
+    - eng/*
+    - src/coredistools/*
+    - build-coredistools.cmd
+    - build-coredistools.sh
+    - build-tblgen.cmd
+    - build-tblgen.sh
+    - global.json
+    - NuGet.Config
+
+pr: none
+
+variables:
+- template: /eng/common-variables.yml@self
+- template: /eng/common/templates-official/variables/pool-providers.yml@self
+- template: /eng/pipelines/coredistools-variables.yml@self
+
+resources:
+  repositories:
+  - repository: 1ESPipelineTemplates
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+  # Internal mirror of github.com/dotnet/llvm-project. The checkout_llvm job checks out this
+  # repository and then fetches the exact $(LLVMSourceCommit) from it.
+  - repository: llvm
+    type: git
+    name: internal/dotnet-llvm-project
+    ref: refs/heads/dotnet/main
+
+extends:
+  template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
+  parameters:
+    sdl:
+      sourceAnalysisPool:
+        name: $(DncEngInternalBuildPool)
+        image: 1es-windows-2022
+        os: windows
+      binskim:
+        scanOutputDirectoryOnly: true
+    pool:
+      name: $(DncEngInternalBuildPool)
+      image: 1es-windows-2022
+      os: windows
+    containers:
+      linux_x64:
+        image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-cross-amd64
+      linux_arm:
+        image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-cross-arm
+      linux_arm64:
+        image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-cross-arm64
+    stages:
+    - stage: build
+      displayName: Build
+      jobs:
+      - template: /eng/pipelines/templates/coredistools-jobs.yml@self
+        parameters:
+          is1ESPipeline: true
+          llvmRepositoryAlias: llvm
+          linuxPool:
+            name: $(DncEngInternalBuildPool)
+            image: build.azurelinux.3.amd64
+            os: linux
+          macPool:
+            name: Azure Pipelines
+            image: macos-15
+            os: macOS
+          windowsPool:
+            name: $(DncEngInternalBuildPool)
+            image: windows.vs2022.amd64 # build-*.cmd use the "Visual Studio 17 2022" generator
+            os: windows
+
+    - template: /eng/common/templates-official/post-build/post-build.yml@self
+      parameters:
+        publishingInfraVersion: 3
+        enableSourceLinkValidation: false
+        enableSigningValidation: true
+        enableSymbolValidation: false
+        enableNugetValidation: true
+        # Fail instead of silently not publishing if the build has no Maestro default channel.
+        requireDefaultChannels: true

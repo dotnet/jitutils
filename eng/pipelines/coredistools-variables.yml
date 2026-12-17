@@ -1,0 +1,13 @@
+variables:
+# coredistools is built against dotnet/llvm-project so that it uses the same LLVM as the rest of
+# the .NET toolchain. LLVMSourceCommit pins an exact commit on LLVMSourceBranch (LLVM 23.1.0).
+# The public pipeline fetches it from GitHub; the official pipeline fetches the same commit from
+# the internal mirror (dnceng/internal/dotnet-llvm-project).
+- name: LLVMRepositoryUri
+  value: https://github.com/dotnet/llvm-project.git
+- name: LLVMSourceBranch
+  value: dotnet/main
+- name: LLVMSourceCommit
+  value: 5220a78ab120398609b5849beb16658514f827c2
+- name: LLVMSourceBundle
+  value: llvm-project.bundle

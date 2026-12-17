@@ -1,3 +1,7 @@
+# Public PR/CI validation for coredistools. Official (signed, published) builds run from
+# eng/pipelines/coredistools-official.yml in dnceng/internal. Both share
+# eng/pipelines/templates/coredistools-jobs.yml.
+
 pr:
   branches:
     include:
@@ -11,7 +15,8 @@ pr:
     - build-tblgen.cmd
     - build-tblgen.sh
     - coredistools.yml
-    - pack-coredistools.cmd
+    - global.json
+    - NuGet.Config
 
 trigger:
   branches:
@@ -24,8 +29,10 @@ trigger:
     - build-coredistools.cmd
     - build-coredistools.sh
     - build-tblgen.cmd
+    - build-tblgen.sh
     - coredistools.yml
-    - pack-coredistools.cmd
+    - global.json
+    - NuGet.Config
 
 # Schedule a twice monthly build to ensure the pipeline isn't marked as inactive.
 schedules:
@@ -46,292 +53,17 @@ resources:
     image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net10.0-cross-arm64
 
 variables:
-  # Build against dotnet/llvm-project so that coredistools uses the same LLVM as the rest of
-  # the .NET toolchain. LLVMSourceCommit pins an exact commit on LLVMSourceBranch (LLVM 23.1.0).
-  LLVMRepositoryUri: https://github.com/dotnet/llvm-project.git
-  LLVMSourceBranch: dotnet/main
-  LLVMSourceBundle: llvm-project.bundle
-  LLVMSourceCommit: 5220a78ab120398609b5849beb16658514f827c2
+- template: /eng/common-variables.yml
+- template: /eng/pipelines/coredistools-variables.yml
 
 jobs:
-
-################################ Check out LLVM source tree; publish to artifacts for future jobs
-
-- job: checkout_llvm
-  displayName: Checkout LLVM
-
-  pool:
-    vmImage: macOS-latest
-
-  workspace:
-    clean: all
-
-  steps:
-  - checkout: none
-
-  - script: |
-      set -e
-      git init $(Build.SourcesDirectory)
-      cd $(Build.SourcesDirectory)
-      git fetch --depth 1 $(LLVMRepositoryUri) $(LLVMSourceCommit)
-      git checkout --detach FETCH_HEAD
-    displayName: Checkout LLVM from Git ($(LLVMSourceBranch) @ $(LLVMSourceCommit))
-
-  - script: git bundle create $(Build.StagingDirectory)/$(LLVMSourceBundle) HEAD
-    displayName: Create bundle
-
-  - publish: $(Build.StagingDirectory)/$(LLVMSourceBundle)
-    artifact: $(LLVMSourceBundle)
-    displayName: Publish LLVM bundle
-
-################################ Build llvm-tblgen on Linux (x64)
-
-- job: build_tblgen_linux
-  dependsOn: checkout_llvm
-  displayName: Build llvm-tblgen linux
-
-  container: linux_x64
-
-  pool:
-    vmImage: ubuntu-latest
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - script: |
-      ./build-tblgen.sh linux-x64 /crossrootfs/x64
-    displayName: Build llvm-tblgen
-
-  - publish: $(Build.SourcesDirectory)/bin/llvm-tblgen
-    artifact: tblgen-linux
-    displayName: Publish llvm-tblgen
-
-################################ Cross-build coredistools for linux-arm, linux-arm64, and linux-x64
-
-- job: crossbuild_coredistools_linux
-  timeoutInMinutes: 60
-  dependsOn:
-  - checkout_llvm
-  - build_tblgen_linux
-  displayName: Build coredistools Linux
-
-  container: $[ variables['ContainerImage'] ]
-
-  pool:
-    name: NetCore-Public
-    demands: ImageOverride -equals Build.Ubuntu.2204.Amd64.Open
-
-  strategy:
-    matrix:
-      x64:
-        ContainerImage: linux_x64
-        CrossRootfsDirectory: /crossrootfs/x64
-        TargetOSArchitecture: linux-x64
-
-      arm:
-        ContainerImage: linux_arm
-        CrossRootfsDirectory: /crossrootfs/arm
-        TargetOSArchitecture: linux-arm
-
-      arm64:
-        ContainerImage: linux_arm64
-        CrossRootfsDirectory: /crossrootfs/arm64
-        TargetOSArchitecture: linux-arm64
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - download: current
-    artifact: tblgen-linux
-    displayName: Download llvm-tblgen
-
-  - script: |
-      chmod +x $(Pipeline.Workspace)/tblgen-linux/llvm-tblgen
-    displayName: Make llvm-tblgen executable
-
-  - script: |
-      echo "##vso[task.prependpath]$(Pipeline.Workspace)/tblgen-linux"
-    displayName: Add llvm-tblgen to the PATH
-
-  - script: |
-      ./build-coredistools.sh $(TargetOSArchitecture) $(CrossRootfsDirectory)
-    displayName: Build coredistools
-
-  - publish: $(Build.SourcesDirectory)/artifacts/$(TargetOSArchitecture)/bin/libcoredistools.so
-    artifact: coredistools-$(TargetOSArchitecture)
-    displayName: Publish coredistools
-
-################################ Build llvm-tblgen on Mac (x64)
-
-- job: build_tblgen_macos
-  dependsOn: checkout_llvm
-  displayName: Build llvm-tblgen macOS
-
-  pool:
-    vmImage: macOS-latest
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - script: ./build-tblgen.sh osx-x64
-    displayName: Build llvm-tblgen
-
-  - publish: $(Build.SourcesDirectory)/bin/llvm-tblgen
-    artifact: tblgen-macos
-    displayName: Publish llvm-tblgen
-
-################################ Build coredistools for macos-x64, macos-arm64
-
-- job: build_coredistools_macos
-  timeoutInMinutes: 60
-  dependsOn:
-  - checkout_llvm
-  - build_tblgen_macos
-  displayName: Build coredistools macOS
-
-  pool:
-    vmImage: $(VMImage)
-
-  strategy:
-    matrix:
-      x64:
-        TargetOSArchitecture: osx-x64
-        VMImage: macOS-latest
-      arm64:
-        TargetOSArchitecture: osx-arm64
-        VMImage: macOS-latest
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - download: current
-    artifact: tblgen-macos
-    displayName: Download llvm-tblgen
-
-  - script: |
-      chmod +x $(Pipeline.Workspace)/tblgen-macos/llvm-tblgen
-    displayName: Make llvm-tblgen executable
-
-  - script: |
-      echo "##vso[task.prependpath]$(Pipeline.Workspace)/tblgen-macos"
-    displayName: Add llvm-tblgen to the PATH
-
-  - script: |
-      ./build-coredistools.sh $(TargetOSArchitecture)
-    displayName: Build coredistools
-
-  - publish: $(Build.SourcesDirectory)/artifacts/$(TargetOSArchitecture)/bin/libcoredistools.dylib
-    artifact: coredistools-$(TargetOSArchitecture)
-    displayName: Publish coredistools
-
-################################ Build llvm-tblgen on Windows
-
-- job: build_tblgen_windows
-  dependsOn: checkout_llvm
-  displayName: Build llvm-tblgen Windows
-
-  pool:
-    vmImage: windows-2022 # build-*.cmd use the "Visual Studio 17 2022" generator
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - script: build-tblgen.cmd
-    displayName: Build llvm-tblgen
-
-  - publish: $(Build.SourcesDirectory)\bin\llvm-tblgen.exe
-    artifact: tblgen-windows
-    displayName: Publish llvm-tblgen
-
-################################ Build coredistools for win-x64, win-x86, win-arm64
-
-- job: build_coredistools_windows
-  timeoutInMinutes: 60
-  dependsOn:
-  - checkout_llvm
-  - build_tblgen_windows
-  displayName: Build coredistools Windows
-
-  pool:
-    vmImage: windows-2022 # build-*.cmd use the "Visual Studio 17 2022" generator
-
-  strategy:
-    matrix:
-      x64:
-        TargetOSArchitecture: win-x64
-      x86:
-        TargetOSArchitecture: win-x86
-      arm64:
-        TargetOSArchitecture: win-arm64
-
-  workspace:
-    clean: all
-
-  steps:
-  - template: /eng/download-checkout-llvm.yml
-
-  - download: current
-    artifact: tblgen-windows
-    displayName: Download llvm-tblgen
-
-  - script: 'echo ##vso[task.prependpath]$(Pipeline.Workspace)\tblgen-windows'
-    displayName: Add llvm-tblgen to the PATH
-
-  - script: build-coredistools.cmd $(TargetOSArchitecture)
-    displayName: Build coredistools
-
-  - publish: $(Build.SourcesDirectory)\artifacts\$(TargetOSArchitecture)\bin\coredistools.dll
-    artifact: coredistools-$(TargetOSArchitecture)
-    displayName: Publish coredistools
-
-################################ Build coredistools NuGet packages
-
-- job: build_coredistools_nuget_packages
-  dependsOn:
-  - crossbuild_coredistools_linux
-  - build_coredistools_macos
-  - build_coredistools_windows
-  displayName: Build coredistools NuGet packages
-
-  pool:
-    vmImage: windows-latest
-
-  workspace:
-    clean: all
-
-  steps:
-  - download: current
-    displayName: Download artifacts
-
-  # Install nuget.exe if it's not already there.
-  - task: NuGetToolInstaller@1
-    displayName: Install nuget.exe
-
-  - script: |
-      for %%I in (linux-arm linux-arm64 linux-x64 osx-arm64 osx-x64 win-arm64 win-x64 win-x86) do (
-        mkdir "$(Build.BinariesDirectory)\%%I"
-        xcopy "$(Pipeline.Workspace)\coredistools-%%I\*" "$(Build.BinariesDirectory)\%%I"
-      )
-    displayName: Stage coredistools binaries
-
-  - script: pack-coredistools.cmd "$(Build.BinariesDirectory)"
-    displayName: Pack coredistools into NuGet package
-
-  - publish: $(Build.SourcesDirectory)\artifacts\pkg
-    artifact: coredistools-nuget-packages
-    displayName: Publish coredistools NuGet package
+- template: /eng/pipelines/templates/coredistools-jobs.yml
+  parameters:
+    is1ESPipeline: false
+    linuxPool:
+      name: NetCore-Public
+      demands: ImageOverride -equals Build.Ubuntu.2204.Amd64.Open
+    macPool:
+      vmImage: macOS-latest
+    windowsPool:
+      vmImage: windows-2022 # build-*.cmd use the "Visual Studio 17 2022" generator
